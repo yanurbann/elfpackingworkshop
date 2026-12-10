@@ -101,13 +101,35 @@ input[type=file]{font:inherit;color:var(--dim);margin-top:.8em;max-width:100%}
 .stats b{display:block;font-size:1.4em}
 .stats span{font-size:.75em;color:var(--dim)}
 .stats .wide{grid-column:1/-1;background:#fcd84828}
+/* ---------- start screen: winter landscape ---------- */
+#wrap.splashing #ui{visibility:hidden}
+#splash{position:absolute;inset:0;overflow:hidden;z-index:2;display:none;cursor:pointer;background:#050a1e;text-align:center}
+#wrap.splashing #splash{display:block}
+#view{position:absolute;inset:0;transition:transform 1s steps(8)}
+#view canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+#view #glow{image-rendering:auto;filter:blur(1cqw) brightness(1.4);mix-blend-mode:screen}
+#splash.leaving #view{transform:scale(1.18)}
+#splash .sign{position:absolute;left:0;right:0;top:5%;margin:auto;font-size:1.6cqw;filter:drop-shadow(0 0 1.2cqw #ffd98a90)}
+#press{position:absolute;left:0;bottom:0;width:100%;height:12%;background:#000;border-top:.5cqw solid var(--w);color:#fff;font-size:2.1cqw;text-shadow:0 0 1cqw #fff}
+#press span{animation:pulse 1.2s steps(1) infinite}
+#press .touch{display:none}
+@keyframes pulse{60%{opacity:0}}
+@media (pointer:coarse){#press .touch{display:inline}#press .keyb{display:none}}
+#flash{position:absolute;inset:0;z-index:5;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 55%,#fff,#dcecff);transition:opacity .8s steps(6)}
+#flash.on{opacity:1}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
 <body>
-<div id="wrap">
+<div id="wrap" class="splashing">
   <canvas id="c" width="320" height="240"></canvas>
   <div id="ui" class="main"></div>
+  <div id="splash">
+    <div id="view"><canvas id="scene" width="320" height="240"></canvas><canvas id="glow" width="320" height="240"></canvas></div>
+    <div class="sign"><h1 class="disp">Elf Packing<small>Workshop</small></h1></div>
+    <button id="press"><span class="keyb">Press any key to continue...</span><span class="touch">Tap to continue...</span></button>
+  </div>
+  <div id="flash"></div>
   <div id="crt"></div>
 </div>
 <!-- optional: music.js (saved from Settings) makes the music load by itself, even when this file is opened directly -->
@@ -415,11 +437,11 @@ function showSoundHint() {
 }
 
 /* ---------- game state ---------- */
-let state = 'menu', view = 'main', screen = 'main', panelOpen = false, shopTab = 'skins', paused = false;
+let state = 'menu', view = 'main', screen = 'main', panelOpen = false, shopTab = 'skins', paused = false, countdown = 0;   // countdown: ms left before play resumes
 let gt = 0, last = performance.now(), overAt = 0, newBest = false, best = 0;
 let score = 0, combo = 0, bestCombo = 0, perfects = 0, hits = 0, misses = 0, lives = 3, packed = 0, step = 0, runCoins = 0;
 let circles = [], fx = [], parts = [], rings = [], leaving = [], pile = [];
-let menuK = 1, nextSpawn = 0, slide = 1, bob = 0, shake = 0, sad = 0, bump = 0, menuStage = 0, color = COLORS[0], bannerAt = -9999, bannerText = '';
+let menuK = 1, nextSpawn = 0, slide = 1, bob = 0, shake = 0, sad = 0, bump = 0, menuStage = 0, color = COLORS[0];
 const flakes = Array.from({ length: 70 }, () => ({ x: Math.random() * W, y: Math.random() * H, r: 1 + Math.random() * 2.5, s: 15 + Math.random() * 35 }));
 
 const elfX = () => 235 - 115 * menuK, presX = () => 400 - 110 * menuK;
@@ -438,7 +460,7 @@ function level() {
 function start() {
   score = 0; combo = 0; bestCombo = 0; perfects = 0; hits = 0; misses = 0; lives = D().lives; packed = 0; step = 0; runCoins = 0;
   circles = []; fx = []; parts = []; rings = []; leaving = []; pile = [];
-  nextSpawn = gt + 1600; slide = 1; bob = 0; shake = 0; sad = 0; color = COLORS[0]; newBest = false; paused = false; bannerAt = -9999;
+  nextSpawn = gt + 1600; slide = 1; bob = 0; shake = 0; sad = 0; color = COLORS[0]; newBest = false; paused = false; countdown = 0;
   best = (loadScores()[0] || { s: 0 }).s;
   state = 'play'; panelOpen = false; ui.classList.add('hidden');
   audioInit(); musicStart();
@@ -491,7 +513,7 @@ function renderView(v) {
   } else if (v === 'how') {
     openPanel('how', 'How to play', `<canvas class="demo" width="72" height="72"></canvas>
       <ol class="steps"><li>Watch the outer ring shrink toward the circle.</li>
-      <li>When the rings meet, press the arrow key shown inside the circle. Clicking the circle works too.</li>
+      <li>When the rings meet, press the arrow key (or W, A, S, D) that matches the arrow in the circle. Clicking the circle works too.</li>
       <li>Three hits pack one present: fold the box, wrap it, tie the ribbon.</li>
       <li>Closer timing scores more, and long combos multiply your points.</li>
       <li>Lose all your hearts and the belt jams. Every present makes the belt faster, up to x${D().max.toFixed(1)}.</li>
@@ -627,8 +649,10 @@ ui.addEventListener('change', e => {
 
 /* ---------- game logic ---------- */
 function spawn(L) {
+  // keep the whole button (and its ornament cap) below the HUD, which ends at y = 175, and above the present
+  const top = 205 + L.R, bottom = 400 - L.R;
   let x, y, t = 0;
-  do { x = 100 + Math.random() * 600; y = 95 + Math.random() * 185; t++; }
+  do { x = 100 + Math.random() * 600; y = top + Math.random() * (bottom - top); t++; }
   while (t < 20 && circles.some(c => Math.hypot(c.x - x, c.y - y) < 150));
   circles.push({ x, y, dir: Math.floor(Math.random() * 4), R: L.R, born: gt, hit: gt + L.approach, app: L.approach, win: L.win });
 }
@@ -653,7 +677,7 @@ function miss(c, msg) {
   if (lives <= 0) gameOver();
 }
 function press(c, dir) {
-  if (state !== 'play' || paused || !c) return;
+  if (state !== 'play' || paused || countdown > 0 || !c) return;
   playClick();
   if (dir !== undefined && dir !== c.dir) return miss(c, 'Wrong key!');
   const d = gt - c.hit, a = Math.abs(d), w = c.win;
@@ -681,15 +705,25 @@ function press(c, dir) {
     color = COLORS[packed % COLORS.length];
     text(400, 400, 'Present packed! +' + bonus, '#ffd95e'); burst(400, 440, '#ffd95e', 20); burst(400, 440, '#ff4d6d', 14); burst(400, 440, '#4cd964', 14);
     chime([523, 659, 784]);
-    if (packed % 5 === 0 && packed - 5 < capAt()) { bannerAt = gt; bannerText = (packed >= capAt() ? 'Top speed! x' : 'Faster! Speed x') + (1400 / level().approach).toFixed(1); chime([659, 784, 988, 1319]); }
+    if (packed % 5 === 0 && packed - 5 < capAt()) { chime([659, 784, 988, 1319]); }
     if (packed % 8 === 0 && lives < D().lives) { lives++; text(700, 70, '+1 life', '#ff8fa3'); }
   }
 }
 function togglePause() {
   if (state !== 'play') return;
   paused = !paused;
+  countdown = paused ? 0 : 2000;
   if (ac) { if (paused) ac.suspend(); else ac.resume(); }
   last = performance.now();
+}
+
+const QUIT = { x: 120, y: 162, w: 80, h: 20 };   // pause menu button, in screen pixels
+function quit() {
+  if (state !== 'play' || !paused) return;
+  togglePause();   // also wakes the sound back up
+  countdown = 0;
+  state = 'menu'; circles = []; fx = []; parts = []; rings = []; shake = 0; sad = 0;
+  renderView('main');
 }
 
 function update(dt) {
@@ -1237,14 +1271,15 @@ function draw() {
     const a = (gt - f.at) / 900; if (a > .75 && Math.floor(gt / 50) % 2) continue;
     txt(ctx, f.t, f.x * P, (f.y - 50 * a) * P + 4, f.col, 'center');
   }
-  const ba = (gt - bannerAt) / 1800;
-  if (play && ba >= 0 && ba < 1 && !(ba > .75 && Math.floor(gt / 60) % 2)) txt(ctx, bannerText, 160, 134, Math.floor(gt / 120) % 2 ? YEL : WHITE, 'center', bannerText.length > 18 ? 8 : 16);
   ctx.restore();
   if (play) hud();
+  if (play && countdown > 0) txt(ctx, String(Math.ceil(countdown / 1000)), 160, 68, YEL, 'center', 24);
   if (paused) {
     ctx.globalAlpha = .75; box(ctx, 0, 0, SW, SH, K); ctx.globalAlpha = 1;
     txt(ctx, 'PAUSED', 160, 114, YEL, 'center', 24);
     txt(ctx, 'PRESS P, ESC OR CLICK', 160, 136, WHITE, 'center'); txt(ctx, 'TO RESUME', 160, 148, WHITE, 'center');
+    box(ctx, QUIT.x - 1, QUIT.y - 1, QUIT.w + 2, QUIT.h + 2, WHITE); box(ctx, QUIT.x, QUIT.y, QUIT.w, QUIT.h, RED);
+    txt(ctx, 'QUIT (Q)', 160, QUIT.y + 14, WHITE, 'center');
   }
 }
 /* animated target on the How to play screen */
@@ -1264,10 +1299,13 @@ function fit() {
 }
 /* ---------- input ---------- */
 addEventListener('keydown', e => {
-  const d = { ArrowRight: 0, ArrowDown: 1, ArrowLeft: 2, ArrowUp: 3 }[e.key];
+  // e.code is the physical key, so WASD stays in the same place on any keyboard layout; ignore browser shortcuts like Ctrl+W
+  const wasd = e.ctrlKey || e.metaKey || e.altKey ? undefined : { KeyD: 0, KeyS: 1, KeyA: 2, KeyW: 3 }[e.code];
+  const d = { ArrowRight: 0, ArrowDown: 1, ArrowLeft: 2, ArrowUp: 3 }[e.key] ?? wasd;
   if (d !== undefined) { if (state === 'play') { e.preventDefault(); if (!e.repeat) press(circles[0], d); } }
   else if (e.key === 'm' || e.key === 'M') toggleMute();
   else if (e.key === 'p' || e.key === 'P') togglePause();
+  else if (e.key === 'q' || e.key === 'Q') quit();
   else if (e.key === 'Escape') { if (panelOpen) renderView(screen); else togglePause(); }
   else if ((e.key === 'Enter' || e.key === ' ') && state !== 'play' && !panelOpen) {
     if (state === 'over' && performance.now() - overAt < 700) return;
@@ -1276,8 +1314,12 @@ addEventListener('keydown', e => {
 });
 cv.addEventListener('pointerdown', e => {
   if (state !== 'play') return;
-  if (paused) { togglePause(); return; }
   const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * H / r.height;
+  if (paused) {
+    const sx = x * P, sy = y * P;
+    if (sx >= QUIT.x && sx <= QUIT.x + QUIT.w && sy >= QUIT.y && sy <= QUIT.y + QUIT.h) quit(); else togglePause();
+    return;
+  }
   press(circles.find(c => Math.hypot(c.x - x, c.y - y) <= c.R * 1.4));
 });
 /* easter egg: the carrot sits at screen pixels (17-23, FLOOR-36); the hit zone is a bit bigger. Once the picture is shown
@@ -1297,7 +1339,8 @@ addEventListener('blur', () => { if (state === 'play' && !paused) togglePause();
 /* ---------- loop ---------- */
 function frame(now) {
   const dt = Math.min(50, now - last); last = now;
-  if (!paused) { gt += dt; update(dt); }
+  if (countdown > 0) countdown -= dt;   // game stays frozen while counting down
+  else if (!paused) { gt += dt; update(dt); }
   draw(); if (panelOpen && view === 'shop') paintPreviews(); if (panelOpen && view === 'how') paintDemo(); requestAnimationFrame(frame);
 }
 /* coin icon for the menus, drawn from the same sprite as the HUD */
@@ -1311,6 +1354,192 @@ try { findMusic(); } catch (e) { mStatus = 'missing'; }
 renderView('main');
 addEventListener('pointerdown', wake); addEventListener('keydown', wake);
 wake();   // plays at once where the browser allows it
+/* ---------- start screen: painted winter landscape; a separate blurred canvas gives the bloom ---------- */
+const wrapEl = document.getElementById('wrap'), splash = document.getElementById('splash'), flash = document.getElementById('flash');
+function paintLandscape() {
+  const out = document.getElementById('scene').getContext('2d'), gl = document.getElementById('glow').getContext('2d');
+  let seed = 7;
+  const rnd = (a = 1, b = 0) => b + (seed = seed * 16807 % 2147483647) / 2147483647 * (a - b);
+  const layer = () => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; return c.getContext('2d'); };
+  const sky = layer(), land = layer(), lights = [], stars = [];
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  function span(g, col, x0, x1, y) {
+    if (typeof col !== 'function') { g.fillStyle = col; g.fillRect(x0, y, x1 - x0, 1); return; }
+    for (let x = x0; x < x1; x++) { g.fillStyle = col(x, y); g.fillRect(x, y, 1, 1); }
+  }
+  /* dithered colour bands instead of smooth gradients */
+  const grad = (y0, y1, ...c) => (x, y) => {
+    const k = Math.max(0, Math.min(1, (y * 2 - y0) / (y1 - y0))) * (c.length - 1) * 4, n = Math.floor(k) + (k % 1 > BAYER[(y & 3) * 4 + (x & 3)] / 16 ? 1 : 0);
+    const i = Math.min(c.length - 2, n >> 2), f = Math.min(1, (n - i * 4) / 4);
+    const mix = j => Math.round(parseInt(c[i].substr(j, 2), 16) * (1 - f) + parseInt(c[i + 1].substr(j, 2), 16) * f);
+    return `rgb(${mix(1)},${mix(3)},${mix(5)})`;
+  };
+  function rect(g, col, x, y, w, h) {
+    const x0 = Math.round(x / 2), y0 = Math.round(y / 2), x1 = x0 + Math.max(1, Math.round(w / 2));
+    for (let j = y0; j < y0 + Math.max(1, Math.round(h / 2)); j++) span(g, col, x0, x1, j);
+  }
+  function oval(g, col, x, y, rx, ry = rx) {
+    x /= 2; y /= 2; rx /= 2; ry /= 2;
+    if (rx < .9) { span(g, col, Math.floor(x), Math.floor(x) + 1, Math.floor(y)); return; }
+    for (let j = Math.floor(y - ry); j <= y + ry; j++) {
+      const d = (j + .5 - y) / ry; if (Math.abs(d) > 1) continue;
+      const w = rx * Math.sqrt(1 - d * d); span(g, col, Math.round(x - w), Math.round(x + w), j);
+    }
+  }
+  function poly(g, col, pts) {
+    const q = pts.map(v => [v[0] / 2, v[1] / 2]), ys = q.map(v => v[1]);
+    for (let j = Math.floor(Math.min(...ys)); j < Math.max(...ys); j++) {
+      const c = j + .5, xs = [];
+      q.forEach(([ax, ay], i) => { const [bx, by] = q[(i + 1) % q.length]; if (ay <= c !== by <= c) xs.push(ax + (c - ay) / (by - ay) * (bx - ax)); });
+      xs.sort((a, b) => a - b);
+      for (let i = 0; i + 1 < xs.length; i += 2) span(g, col, Math.round(xs[i]), Math.max(Math.round(xs[i]) + 1, Math.round(xs[i + 1])), j);
+    }
+  }
+  function line(g, col, x0, y0, x1, y1) {
+    const n = Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) / 2) || 1;
+    for (let i = 0; i <= n; i++) rect(g, col, x0 + (x1 - x0) * i / n - 1, y0 + (y1 - y0) * i / n - 1, 2, 2);
+  }
+  const lamp = (x, y, r, col) => lights.push({ x, y, r, col, ph: rnd(TAU) });
+
+  rect(sky, grad(0, 340, '#030718', '#0e1d4a', '#31508c', '#8a86b4'), 0, 0, 640, 480);
+  for (let i = 0; i < 260; i++) { const x = rnd(640), y = rnd(250); oval(sky, `rgba(255,255,255,${rnd(.9, .2)})`, x, y, rnd(1.1, .3)); if (i % 9 === 0) stars.push([x, y, rnd(TAU)]); }
+  for (const r of [100, 72, 50]) oval(sky, '#fff4d016', 545, 80, r);
+  oval(sky, '#fff6da', 545, 80, 34);
+  for (const [x, y, r] of [[533, 70, 7], [556, 90, 9], [552, 66, 4], [535, 94, 3]]) oval(sky, '#e6dab8', x, y, r);
+
+  for (const [base, top, col] of [[330, 175, '#344a7c'], [345, 225, '#273a68']]) {
+    for (let x = -60; x < 660; x += rnd(130, 80)) {
+      const y = rnd(top + 45, top), w = rnd(140, 100);
+      poly(land, col, [[x - w, base], [x, y], [x + w, base]]);
+      const k = .32, e = w * k, b = y + (base - y) * k;
+      poly(land, '#c9d6f2', [[x, y], [x + e, b], [x + e * .45, b - 7], [x + e * .1, b + 5], [x - e * .4, b - 6], [x - e, b]]);
+    }
+    rect(land, col, 0, base - 2, 640, 150);
+  }
+  function pine(x, y, h, col, snow) {
+    rect(land, '#2a1a14', x - h * .04, y - h * .12, h * .08, h * .13);
+    for (let i = 0; i < 5; i++) {
+      const b = y - h * .1 - i * h * .16, w = h * (.36 - i * .055), t = b - h * .27;
+      poly(land, col, [[x - w, b], [x, t], [x + w, b]]);
+      poly(land, snow, [[x, t], [x - w * .75, b - h * .06], [x - w * .35, b - h * .09], [x - w * .1, b - h * .05], [x, t + h * .12]]);
+    }
+  }
+  for (let x = 0; x < 650; x += rnd(14, 7)) pine(x, rnd(345, 325), rnd(48, 22), '#172b4c', '#6d85b8');
+  const hill = (col, y, a, b) => {
+    const pts = [];
+    for (let i = 0; i <= 32; i++) { const t = i / 32, u = 1 - t; pts.push([600 * u * u * t + 1260 * u * t * t + 640 * t * t * t, y * u * u * u + 3 * (y - a) * u * u * t + 3 * (y + b) * u * t * t + (y - 12) * t * t * t]); }
+    poly(land, col, pts.concat([[640, 480], [0, 480]]));
+  };
+  hill(grad(310, 420, '#b9cdf0', '#6f88bd'), 345, 30, 22);
+
+  function house(x, y, w, h, wall) {
+    rect(land, wall, x, y - h, w, h);
+    rect(land, '#5a2c28', x + w * .72, y - h - w * .42, 7, 20);
+    lamp(x + w * .72 + 3, y - h - w * .42, 0, 'smoke');
+    poly(land, '#3a1c24', [[x - 6, y - h], [x + w / 2, y - h - w * .46], [x + w + 6, y - h]]);
+    poly(land, '#eef4ff', [[x - 8, y - h], [x + w / 2, y - h - w * .5], [x + w + 8, y - h], [x + w / 2, y - h - w * .36]]);
+    for (let i = x - 4; i < x + w + 4; i += 5) poly(land, '#dcebff', [[i, y - h - 1], [i + 2, y - h + rnd(7, 3)], [i + 4, y - h - 1]]);
+    for (const wx of [x + 6, x + w - 18]) { rect(land, '#ffcf6a', wx, y - h + 8, 12, 12); rect(land, wall, wx + 5, y - h + 8, 2, 12); rect(land, wall, wx, y - h + 13, 12, 2); lamp(wx + 6, y - h + 14, 7, '#ffb347'); }
+    rect(land, '#2c1610', x + w / 2 - 5, y - 17, 10, 17); oval(land, '#2f7a45', x + w / 2, y - 12, 3.5);
+    for (let i = 0; i <= w; i += 7) lamp(x + i, y - h + 3, 1.3, COLORS[i / 7 % 5 | 0]);
+  }
+  rect(land, '#4a3b56', 322, 258, 30, 80); poly(land, '#eef4ff', [[318, 260], [337, 208], [356, 260]]);
+  oval(land, '#ffe9a8', 337, 276, 6); lamp(337, 276, 6, '#ffd36a'); lamp(337, 207, 3, '#ffe27a');
+  house(210, 340, 52, 34, '#6b3a3a'); house(268, 334, 44, 30, '#3f5470'); house(352, 338, 58, 36, '#7a5236'); house(420, 346, 46, 32, '#51446e'); house(474, 336, 56, 38, '#7a3440');
+  hill(grad(345, 480, '#e8f1ff', '#8ea6d4'), 372, 18, 14);
+  oval(land, grad(370, 425, '#2b4a80', '#8fb4e0'), 335, 398, 145, 24);
+  for (const x of [8, 40, 596, 628, 575]) pine(x, rnd(420, 385), rnd(150, 100), '#0f2a30', '#cfe0fa');
+  for (let x = 150; x < 215; x += 13) rect(land, '#4a2f22', x, 372, 3, 18);
+  rect(land, '#4a2f22', 148, 377, 66, 3);
+
+  pine(108, 408, 215, '#145236', '#e4f0ff');
+  for (let row = 0; row < 6; row++) {
+    const y = 255 + row * 25, w = 15 + row * 10;
+    for (let i = -w; i <= w; i += 11) lamp(108 + i, y + Math.sin((i + w) / (2 * w) * Math.PI) * 10, 2.2, COLORS[(row + (i + w) / 11) % 6 | 0]);
+  }
+  poly(land, '#ffe27a', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => { const r = i % 2 ? 5 : 12, a = i * Math.PI / 5; return [108 + Math.sin(a) * r, 208 - Math.cos(a) * r]; }));
+  lamp(108, 208, 9, '#ffd95e');
+  for (const [x, y, w, c] of [[62, 398, 24, '#c4283a'], [90, 406, 18, '#2e86ab'], [128, 402, 28, '#3bb273'], [160, 410, 16, '#9b5de5']]) {
+    rect(land, c, x, y, w, w * .8); rect(land, '#ffd95e', x + w / 2 - 2, y, 4, w * .8); oval(land, '#ffd95e', x + w / 2 - 4, y - 2, 4, 2.5); oval(land, '#ffd95e', x + w / 2 + 4, y - 2, 4, 2.5);
+  }
+  for (const [y, r] of [[395, 24], [364, 17], [340, 12]]) { oval(land, '#a9bde6', 535, y, r); oval(land, '#f7faff', 532, y - 2, r - 2); }
+  rect(land, '#c4283a', 523, 349, 25, 6); rect(land, '#c4283a', 541, 352, 7, 18); rect(land, '#161622', 522, 328, 24, 4); rect(land, '#161622', 527, 312, 14, 17);
+  for (const [x, y] of [[530, 337], [539, 337], [534, 362], [534, 372]]) oval(land, '#161622', x, y, 2);
+  poly(land, '#f08020', [[534, 341], [551, 344], [534, 345]]);
+  for (const x of [190, 466]) { rect(land, '#181c2c', x, 342, 4, 50); rect(land, '#ffe3a0', x - 3, 332, 10, 11); poly(land, '#181c2c', [[x - 6, 333], [x + 2, 325], [x + 10, 333]]); lamp(x + 2, 338, 7, '#ffc861'); }
+
+  const snow = Array.from({ length: 320 }, () => ({ x: rnd(640), y: rnd(480), r: rnd(1) < .94 ? rnd(1.6, .4) : rnd(3.5, 2), ph: rnd(TAU) }));
+  function sleigh(g, x, y) {
+    const ink = '#10142c';
+    line(g, ink, x, y, x + 92, y - 6);
+    for (const dx of [38, 64, 90]) {
+      oval(g, ink, x + dx, y - 4, 8, 4); oval(g, ink, x + dx + 9, y - 10, 3.5);
+      for (const [a, b, c, d] of [[-5, -3, -11, 6], [4, -3, 11, 4], [5, -4, 9, -9], [9, -12, 6, -18], [9, -12, 13, -18]]) line(g, ink, x + dx + a, y + b, x + dx + c, y + d);
+    }
+    poly(g, '#10142c', [[x - 22, y - 10], [x - 12, y - 5], [x + 8, y - 8], [x + 6, y + 5], [x - 16, y + 5]]);
+    oval(g, '#10142c', x - 6, y - 13, 6, 8); oval(g, '#10142c', x - 4, y - 23, 4); oval(g, '#10142c', x - 19, y - 12, 8);
+    line(g, ink, x - 24, y + 10, x + 10, y + 10); line(g, ink, x + 10, y + 10, x + 15, y + 2);
+  }
+
+  const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  function draw(now) {
+    if (!wrapEl.classList.contains('splashing')) return;
+    const t = still ? 6 : now / 1000;
+    out.drawImage(sky.canvas, 0, 0); gl.clearRect(0, 0, 320, 240);
+    oval(gl, '#b8ac88', 545, 80, 36);
+    out.globalCompositeOperation = 'lighter';
+    for (let x = 0; x < 640; x += 4) {   // aurora curtains
+      const y = 95 + Math.sin(x / 90 + t * .25) * 35 + Math.sin(x / 37 - t * .4) * 10, a = .07 + .05 * Math.sin(x / 23 + t);
+      rect(out, `rgba(110,80,255,${a * .6})`, x, y - 50, 4, 26); rect(out, `rgba(60,255,170,${a})`, x, y - 24, 4, 40); rect(out, `rgba(40,190,255,${a * .5})`, x, y + 16, 4, 22);
+    }
+    out.globalCompositeOperation = 'source-over';
+    for (const [x, y, ph] of stars) if (Math.sin(t * 2 + ph) > .6) { oval(out, '#fff', x, y, 1.5); oval(gl, '#fff', x, y, 2.5); }
+    const sx = (t * 28 + 300) % 900 - 130, sy = 150 - sx * .11 + Math.sin(t) * 5;
+    sleigh(out, sx, sy);
+    for (let i = 1; i < 18; i++) { const x = sx - 22 - i * 6, y = sy + 6 + Math.sin(i + t * 6) * 3; oval(out, `rgba(255,226,122,${1 - i / 18})`, x, y, 1.2); oval(gl, `rgba(255,210,90,${1 - i / 18})`, x, y, 3); }
+    out.drawImage(land.canvas, 0, 0);
+    for (const l of lights) {
+      if (l.col === 'smoke') {
+        for (let i = 0; i < 7; i++) { const k = (t * .18 + i / 7 + l.ph) % 1; oval(out, `rgba(200,210,235,${.35 * (1 - k)})`, l.x + k * 22 + Math.sin(k * 8) * 3, l.y - k * 55, 3 + k * 8); }
+        continue;
+      }
+      const f = .8 + .2 * Math.sin(t * 3 + l.ph);
+      gl.globalAlpha = f; oval(gl, l.col, l.x, l.y, l.r * 1.7);
+      if (l.r < 4) { out.globalAlpha = f; oval(out, l.col, l.x, l.y, l.r); }
+      if (l.y > 270 && l.x > 195 && l.x < 475 && l.r > 4) { out.globalAlpha = .3 * f; rect(out, l.col, l.x - 2 + Math.sin(t * 2 + l.ph) * 2, 383 + l.ph * 2, 4, 20); }
+      out.globalAlpha = gl.globalAlpha = 1;
+    }
+    for (const q of snow) oval(out, `rgba(255,255,255,${q.r > 2 ? .45 : .85})`, (q.x + Math.sin(t + q.ph) * 12 + 640) % 640, (q.y + t * q.r * 16) % 480, q.r);
+    if (!still) requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+}
+paintLandscape();
+
+/* any key or tap: drift into the scene, glow to white, fade into the menu */
+let entering = false;
+ui.inert = true;
+function showMenu() {
+  wrapEl.classList.remove('splashing'); ui.inert = false;
+  const b = ui.querySelector('#go'); if (b) b.focus();
+}
+function enter() {
+  if (entering || !wrapEl.classList.contains('splashing')) return;
+  entering = true; wake(); chime([659, 784, 988, 1319]);
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) { entering = false; showMenu(); return; }
+  splash.classList.add('leaving'); flash.classList.add('on');
+  setTimeout(() => { wrapEl.classList.remove('splashing'); flash.classList.remove('on'); }, 900);
+  setTimeout(() => { entering = false; showMenu(); }, 1700);
+}
+/* capture phase, so the key that closes this screen never also starts a game */
+addEventListener('keydown', e => {
+  const busy = entering || wrapEl.classList.contains('splashing');
+  if (e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key)) return;   // leave browser shortcuts alone
+  if (!busy && !(e.repeat && (e.key === 'Enter' || e.key === ' '))) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (!e.repeat) enter();
+}, true);
+document.getElementById('splash').addEventListener('click', enter);
 requestAnimationFrame(frame);
 })();
 </script>
